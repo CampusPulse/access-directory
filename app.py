@@ -14,7 +14,7 @@ from random import shuffle
 import json
 from PIL import Image as PilImage
 from relative_datetime import DateTimeUtils
-from PIL.ExifTags import TAGS as EXIF_TAGS, Base as ExifBase
+from PIL.ExifTags import TAGS as EXIF_TAGS, Base as ExifBase, GPSTAGS, GPS, IFD
 from datetime import datetime, timezone
 from sqlalchemy import and_
 from db import (
@@ -1536,6 +1536,43 @@ def scrubGPSFromExif(exif):
         print(e)
     return exif
 
+def dmsToDecimal(dms, ref):
+    # Convert IFDRational values to standard floats
+    degrees = float(dms[0])
+    minutes = float(dms[1])
+    seconds = float(dms[2])
+    decimal = degrees + (minutes / 60.0) + (seconds / 3600.0)
+    if ref in ["S", "W"]:
+        decimal = -decimal
+    return decimal
+
+
+def extractGPS(file):
+    with PilImage.open(file) as im:
+        exif_data = im.getexif()
+
+        # extract gps information in subdirectory using the EXIF tag ID for GPSInfo
+        gps_ifd = exif_data.get_ifd(IFD.GPSInfo)
+
+        if gps_ifd:
+            # Map numeric GPS tag IDs to readable names
+            # print(gps_ifd[GPS.GPSLatitude])
+            # print(gps_ifd[GPS.GPSLongitude])
+            gps_data = {GPSTAGS.get(tag, tag): value for tag,
+                value in gps_ifd.items()}
+
+            if "GPSLatitude" in gps_data and "GPSLongitude" in gps_data:
+                lat = dmsToDecimal(
+                    gps_data["GPSLatitude"], gps_data["GPSLatitudeRef"])
+                lon = dmsToDecimal(
+                    gps_data["GPSLongitude"], gps_data["GPSLongitudeRef"])
+                return f"{lat}, {lon}"
+            else:
+                # GPS directory found, but coordinates are missing
+                return ""
+        else:
+            # No GPS metadata found
+            return ""
 
 
 def generateImageHash(file):
@@ -2211,10 +2248,21 @@ def upload_elevator():
             f"Building with acronym {request.form['building']} not found."
         )
 
+    # Additional Step
+    # Extract location from first image (count == 0) if coordinates not provided
+    coords = request.form["coords"]
+    first_file = next(iter(request.files.values()), "")
+
+    if (coords is None or coords == "") and first_file is not None:
+        coords = extractGPS(first_file)
+        # print("Coordinates ",end='')
+        # print(coords)
+        # print(first_file.name)
+
     # Step 2: Find or create the location
     # for now we consider elevators as being "located" on "all" floors using the special floor number "0" (we are following the american standard where 1 is ground)
 
-    location, is_new = build_location(building, request.form["room"], request.form["location-nick"], request.form["coords"], request.form["location"])
+    location, is_new = build_location(building, request.form["room"], request.form["location-nick"], coords, request.form["location"])
 
     if is_new:
         db.session.add(location)
@@ -2255,6 +2303,9 @@ if __name__ == "__main__":
     # with app.app_context():
     #     db.create_all()
     #     stamp(directory="migrations")
+
+    #app.config["DEBUG"] = True
+    
     if not app.config["DEBUG"]:
         app.run(host="0.0.0.0", port=8080)
     else:
