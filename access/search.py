@@ -13,7 +13,7 @@ def searchAccessPoints(query):
     # with_polymorphic automatically joins subclass tables (door_button, elevator, etc.)
     poly = with_polymorphic(AccessPoint, "*")
 
-    # Combine text fields from AccessPoint, Location,Number and Subclasses
+    # Combine text fields from AccessPoint, Location, Number and Subclasses
     # Cast non-string types (like Enums, Integers) to String for text indexing
     searchable_document = func.to_tsvector(
         'english',
