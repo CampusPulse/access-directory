@@ -1,5 +1,8 @@
 import pytest
-from access.parse.sheet import split_on_gaps, work_order_validation, extract_valid_work_orders
+from access.parse.sheet import (
+    SpreadsheetDiff, SpreadsheetStatus, split_on_gaps,
+    work_order_validation, extract_valid_work_orders,
+)
 from access.parse.servicenow import ServiceNowUpdateType, ServiceNowStatus
 from pathlib import Path
 from datetime import datetime
@@ -23,6 +26,7 @@ def test_split_on_gaps(subject, expected):
     ("NO WO", None),
     ("NO - WO", None),
     ("WOT0123456", "WOT0123456"),
+    ("WOT0123456-WOT6543210", None),
     ("WOT01234567", None),
     ("WO0123456", None),
     ("blah blah", None)
@@ -32,6 +36,9 @@ def test_validate_work_order(wo, expected):
 
 @pytest.mark.parametrize("wos, expected", [
     ("WOT0123456 WOT6543210", ["WOT0123456", "WOT6543210"]),
+    ("WOT0123456-WOT6543210", ["WOT0123456", "WOT6543210"]),
+    ("WOT0123456 - WOT6543210 WOT1234567", ["WOT0123456", "WOT6543210", "WOT1234567"]),
+    ("WOT0123456-WOT654d3210-WOT1234567", ["WOT0123456", "WOT1234567"]),
     ("WOT0123456 WOT654d3210", ["WOT0123456"]),
     ("WOT654d3210 WOT0123456", ["WOT0123456"]),
     ("NO WO", []),
@@ -39,6 +46,15 @@ def test_validate_work_order(wo, expected):
 ])
 def test_extract_work_orders(wos, expected):
     assert extract_valid_work_orders(wos) == expected
+
+
+def test_spreadsheet_status_uses_current_hyphen_separated_tickets():
+    diff = SpreadsheetDiff.from_lines([
+        "(changed)  42  Building  E1  Elevator  1-3  Investigating  Checking  WOT0000001",
+        "(into)  42  Building  E1  Elevator  1-3  Out of Service  Repairs  WOT0123456-WOT6543210",
+    ])
+    status = SpreadsheetStatus.from_diff(diff.by_line["42"])
+    assert status.ticket_refs == ["WOT0123456", "WOT6543210"]
 
 
 # ==========================================

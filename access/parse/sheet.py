@@ -28,7 +28,7 @@ def validate_ticket_number(ticket_number:str) -> bool:
 
 def extract_valid_work_orders(wo: str| None) -> list:
     valid_tickets = []
-    for part in wo.split(" "):
+    for part in re.split(r"[- ]+", wo):
         if work_order_validation(part):
             valid_tickets.append(part)
     return valid_tickets
